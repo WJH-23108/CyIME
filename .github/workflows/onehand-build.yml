@@ -90,7 +90,10 @@ jobs:
       - name: Build release APK
         run: |
           set -o pipefail
-          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee /tmp/release-build.log
+          # 上游 models Release 里没有 libcytranslate-*（GitHub/ModelScope 都是 404），跳过这个可选库：
+          # APK 照常构建，只少了离线翻译这个功能。其它任务不变。
+          ./gradlew assembleRelease --no-daemon --stacktrace \
+            -x prepareOfflineTranslateLibraries 2>&1 | tee /tmp/release-build.log
 
       - name: Save release build log on failure
         if: failure()
@@ -120,7 +123,7 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --prerelease \
               --title "CyIME 1.16.12 单手长按气泡 + 帧率优化 (Release)" \
-              --notes "基于 Cyletix/CyIME main 5f4d4b4ef0 的 release 构建（R8 优化、非 debuggable），功能与 build2 相同：正常全宽时长按最外列字母（A 列 → 左手单手，L 列 → 右手单手），到点弹出「左手单手」/「右手单手」气泡并停靠到该侧；单手过渡动画只在绘制阶段读动画值。此包用 fork 本次生成的 release key 签名，不是官方签名，与官方版/此前 debug 包不能覆盖安装，需先卸载旧版。"
+              --notes "基于 Cyletix/CyIME main 5f4d4b4ef0 的 release 构建（R8 优化、非 debuggable），功能与 build2 相同：正常全宽时长按最外列字母（A 列 → 左手单手，L 列 → 右手单手），到点弹出「左手单手」/「右手单手」气泡并停靠到该侧；单手过渡动画只在绘制阶段读动画值。此包用 fork 本次生成的 release key 签名，不是官方签名，与官方版/此前 debug 包不能覆盖安装，需先卸载旧版。已知差异：上游 models Release 缺少 libcytranslate-* 预编译库（两个下载源均 404），本构建跳过了 prepareOfflineTranslateLibraries，因此不含离线翻译库，其余功能不变。"
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             app/build/outputs/apk/release/CyIME-1.16.12-arm64-v8a.apk \
