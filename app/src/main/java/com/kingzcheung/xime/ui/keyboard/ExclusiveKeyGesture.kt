@@ -35,6 +35,11 @@ internal data class KeyGestureActions(
     val verticalThresholdDp: Float = 50f,
     val reserveHorizontalSwipe: Boolean = false,
     val longPressItems: List<String> = emptyList(),
+    /** 长按菜单上方独立小胶囊的箭头（← / →）；手指滑进这一格松手才触发 [onLongPressUp]。 */
+    val longPressUpItem: String? = null,
+    val onLongPressUp: (() -> Unit)? = null,
+    /** 上方小胶囊的命中下沿（按键内坐标 px）：手指上移到 y 小于它就算滑进上方气泡。 */
+    val longPressUpThresholdYPx: Float = Float.NEGATIVE_INFINITY,
     val longPressDrawableIds: List<Int> = emptyList(),
     val keyWidth: Float = 1f,
     /**
@@ -189,6 +194,8 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
         // 滑到哪个键按哪个键：手指已经滑出过这个键（[KeyGestureActions.slideOver]）。
         var slid = false
         var selectedIndex = 0
+        // 手指当前在不在主气泡上方那格独立小胶囊里（在上方时主菜单不高亮）。
+        var upSelected = false
         var items = actions.longPressItems
         // 三项以上的长按菜单（西欧字母、拼音声调，七八个变音）：每格按画出来的格宽算，起点是手指下的那格。
         // 以前整条挤在一个键宽里，八项时手指挪八分之一个键就换一格（用户 11-15）。两项（上下角标）照旧。
@@ -227,7 +234,8 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
                 }
                 actions.onPreview(SwipeState(isPressed = true, isLongPress = true,
                     longPressItems = items, selectedLongPressIndex = selectedIndex,
-                    longPressDrawableIds = actions.longPressDrawableIds, longPressAnchorIndex = menuAnchor))
+                    longPressDrawableIds = actions.longPressDrawableIds, longPressAnchorIndex = menuAnchor,
+                    longPressUpItem = actions.longPressUpItem, longPressUpSelected = false))
             } else {
                 outcome = Outcome.LONG
                 actions.onLongPress?.invoke()
@@ -340,20 +348,25 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
                 if (crossedSwipeThreshold || slid) press.releaseFollowing()
                 if (longPressed && items.isNotEmpty() && actions.longPressCancelBelow &&
                     change.position.y > size.height + viewConfiguration.touchSlop) {
-                    if (selectedIndex >= 0) {
+                    if (selectedIndex >= 0 || upSelected) {
                         selectedIndex = -1
+                        upSelected = false
                         actions.onPreview(SwipeState(isPressed = true, isLongPress = true,
                             longPressItems = items, selectedLongPressIndex = -1,
-                            longPressDrawableIds = actions.longPressDrawableIds, longPressAnchorIndex = menuAnchor))
+                            longPressDrawableIds = actions.longPressDrawableIds, longPressAnchorIndex = menuAnchor,
+                            longPressUpItem = actions.longPressUpItem, longPressUpSelected = false))
                     }
                 } else if (longPressed && items.isNotEmpty()) {
-                    selectedIndex = if (menuCellWidth > 0f)
+                    // 主气泡上方独立小胶囊：手指越过主气泡顶再往上那个间隙（y 小于阈值）就选中它，左右不限。
+                    upSelected = actions.longPressUpItem != null && change.position.y < actions.longPressUpThresholdYPx
+                    selectedIndex = if (upSelected) -1 else if (menuCellWidth > 0f)
                         KeyboardKeyMetrics.longPressMenuStep(menuAnchor, change.position.x - menuAnchorX, menuCellWidth, items.size)
                     else menuCells?.let { KeyboardKeyMetrics.longPressMenuIndex(change.position.x, it, items.size) }
                         ?: longPressIndexByKeyWidth(dx, actions.keyWidth, items.size)
                     actions.onPreview(SwipeState(isPressed = true, isLongPress = true,
                         longPressItems = items, selectedLongPressIndex = selectedIndex,
-                        longPressDrawableIds = actions.longPressDrawableIds, longPressAnchorIndex = menuAnchor))
+                        longPressDrawableIds = actions.longPressDrawableIds, longPressAnchorIndex = menuAnchor,
+                        longPressUpItem = actions.longPressUpItem, longPressUpSelected = upSelected))
                 } else if (!longPressed && moved) {
                     // 未越过触摸阈值时仍是 DOWN 发过的普通预览。旧指的 MOVE / UP
                     // 再发一次会抢回新指的气泡，还会重复量键位。松手清理仍在 finally。
@@ -387,7 +400,11 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
                     }
                     KeyPressOrder.settleOlderThan(press)
                     outcome = when {
-                        longPressed -> { items.getOrNull(selectedIndex)?.let { actions.onLongPressSelect?.invoke(it) }; Outcome.LONG }
+                        longPressed -> {
+                            if (upSelected) actions.onLongPressUp?.invoke()
+                            else items.getOrNull(selectedIndex)?.let { actions.onLongPressSelect?.invoke(it) }
+                            Outcome.LONG
+                        }
                         slid -> { actions.slideRelease?.invoke(); Outcome.SLIDE }
                         up -> { actions.onUp?.invoke(actions.upText.orEmpty()); Outcome.SWIPE }
                         downSwipe -> { actions.onDown?.invoke(actions.downText.orEmpty()); Outcome.SWIPE }

@@ -727,6 +727,7 @@ fun KeyboardView(
         onCornerHandlesPositioned = onCornerHandlesPositioned,
         onOneHandedSwitchSide = callbacks.onOneHandedSwitchSide,
         onOneHandedExpand = callbacks.onOneHandedExpand,
+        onOneHandedDock = callbacks.onOneHandedDock,
         onOneHandedResize = callbacks.onKeyboardResize,
         onOneHandedHaptic = onHapticFeedback,
         onSideControlsPositioned = onSideControlsPositioned,

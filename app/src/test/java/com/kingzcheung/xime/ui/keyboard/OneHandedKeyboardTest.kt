@@ -212,4 +212,26 @@ class OneHandedKeyboardTest {
         SettingsPreferences.clearOneHandedReturn(app, false)
         assertNull(SettingsPreferences.getOneHandedReturn(app, false))
     }
+
+    /** 正常全宽时长按最外列字母进入同侧单手：左列 Q/A/Z → 左手（例如 A），右列 P/L/M → 右手（例如 L）。 */
+    @Test fun oneHandedEdgeLettersAreOnlyTheThumbSideOuterColumn() {
+        assertEquals(
+            listOf("l", "m", "p"),
+            ('a'..'z').map { it.toString() }.filter { isOneHandedEdgeLetter(it, OneHandedSide.RIGHT) },
+        )
+        assertEquals(
+            listOf("a", "q", "z"),
+            ('a'..'z').map { it.toString() }.filter { isOneHandedEdgeLetter(it, OneHandedSide.LEFT) },
+        )
+        assertTrue("大写键值也认", isOneHandedEdgeLetter("L", OneHandedSide.RIGHT))
+        assertFalse("对面的 A 不归右手贴边管", isOneHandedEdgeLetter("a", OneHandedSide.RIGHT))
+        assertFalse("对面的 L 不归左手贴边管", isOneHandedEdgeLetter("l", OneHandedSide.LEFT))
+        assertFalse("14 键合并键不算单字母键", isOneHandedEdgeLetter("qw", OneHandedSide.LEFT))
+        assertFalse("功能键不算", isOneHandedEdgeLetter("delete", OneHandedSide.RIGHT))
+        assertEquals(OneHandedSide.LEFT, oneHandedEdgeSide("a"))
+        assertEquals(OneHandedSide.RIGHT, oneHandedEdgeSide("L"))
+        assertNull(oneHandedEdgeSide("g"))
+        assertEquals("←", oneHandedDockArrow(OneHandedSide.LEFT))
+        assertEquals("→", oneHandedDockArrow(OneHandedSide.RIGHT))
+    }
 }

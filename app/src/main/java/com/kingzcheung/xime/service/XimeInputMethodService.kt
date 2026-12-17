@@ -4382,6 +4382,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /**
+     * 正常全宽时，长按最外列字母直接进入所在一侧的单手：左列 A → 左手，右列 L → 右手。
+     * 和菜单「单手模式」走同一条开单手路径（记住开之前的样子、沿用上次调好的宽度）；已经是单手就不重复切。
+     */
+    internal fun enterOneHandedModeFromEdge(side: com.kingzcheung.xime.ui.keyboard.OneHandedSide) {
+        if (oneHandedCardWidthDp(uiState.value) != null) return
+        SettingsPreferences.setOneHandedSide(this, side)
+        toggleOneHandedMode()
+    }
+
+    /**
      * 菜单「单手模式」（12-12 加回）：已是单手就恢复全宽（记下这次单手宽度）；否则退出悬浮、分体，
      * 按上次调好的单手宽度和停靠侧贴边，没调过或放不下时用默认单手宽度。尺寸调整仍走侧栏「调节」或键盘调节。
      */
