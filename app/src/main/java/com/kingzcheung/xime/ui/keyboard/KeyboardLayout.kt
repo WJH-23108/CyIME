@@ -184,6 +184,8 @@ fun KeyboardLayout(
     // Shared physical frame and bottom-row spacing for 14/26 keys. The paired
     // alphabet keys still occupy their own five-column rows inside that frame.
     val fourteenKey = !isAsciiMode && uiState.inputProfile.layout == com.kingzcheung.xime.settings.InputLayout.MERGED14
+    // 单手停靠时靠拇指一侧的最外列字母（右手 P/L/M、左手 Q/A/Z）：长按改成换到另一侧。
+    val oneHandedDockedSide = LocalOneHandedDockedSide.current
     // 逗号键分词（默认关）：中文全拼、双拼时标点键多一个 ' 角标，字母键角标里的 ' 打拼音时也是分词。
     val syllableSplit = syllableSplitActive(LocalKeyboardInputPreferences.current.syllableSplitKey, isAsciiMode, uiState.inputProfile)
     // 英文和西、德、法、意语：同一个开关让标点键多一个 ' 角标，打单词时它接进词里（what's），见 apostropheSplitActive。
@@ -865,6 +867,8 @@ fun KeyboardLayout(
                                 onGestureAction = onGestureAction,
                                 configVersion = cfgVer,
                                 splitAt = splitAt0, splitGap = splitGapDp, splitRow = 0,
+                                oneHandedSide = oneHandedDockedSide,
+                                onOneHandedSwitchSide = callbacks.onOneHandedSwitchSide,
                             )
                         }
                     }
@@ -926,6 +930,8 @@ fun KeyboardLayout(
                                 configVersion = cfgVer,
                                 splitAt = splitAt1, splitGap = splitGapDp, splitRow = 1,
                                 splitRightG = splitRightG,
+                                oneHandedSide = oneHandedDockedSide,
+                                onOneHandedSwitchSide = callbacks.onOneHandedSwitchSide,
                             )
                         }
                     }
@@ -1111,6 +1117,10 @@ fun KeyboardLayout(
                                         }
                                         Unit
                                     } }
+                                    val switchSideLongPress: (() -> Unit)? =
+                                        if (callbacks.onOneHandedSwitchSide != null && oneHandedDockedSide != null &&
+                                            isOneHandedEdgeLetter(key, oneHandedDockedSide)) callbacks.onOneHandedSwitchSide
+                                        else null
 
                                     SwipeableKeyButton(
                                         layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
@@ -1152,6 +1162,7 @@ fun KeyboardLayout(
                                         shadowEnabled = shadowEnabled,
                                         shadowElevation = shadowElevation,
                                         shadowShapeRadius = shadowShapeRadius,
+                                        longPressOverride = switchSideLongPress,
                                     )
                                 }
                             }
@@ -1872,6 +1883,9 @@ fun KeyboardRowWithConfig(
     splitRow: Int = 0,
     /** 分体中排右半开头再放一个 G（设置「右半边也放 G 键」），见 [SplitKeyboardGeometry.homeRowWithRightG]。 */
     splitRightG: Boolean = false,
+    /** 单手贴边时靠拇指一侧的最外列字母，长按改为换到另一侧（见 [isOneHandedEdgeLetter]）。 */
+    oneHandedSide: OneHandedSide? = null,
+    onOneHandedSwitchSide: (() -> Unit)? = null,
 ) {
     val customLayout = LocalCustomLayout.current
     // 14 键合并键与自定义布局一样按字母数占位，和 26 键同一网格对齐。
@@ -1967,6 +1981,10 @@ fun KeyboardRowWithConfig(
                 }
                 Unit
             } }
+            val switchSideLongPress: (() -> Unit)? =
+                if (onOneHandedSwitchSide != null && oneHandedSide != null &&
+                    isOneHandedEdgeLetter(key, oneHandedSide)) onOneHandedSwitchSide
+                else null
 
             // 补上的 G 不登记字母位置：滑行与邻键纠错仍只认左半那个 G。
             CompositionLocalProvider(LocalLetterGeometry provides if (index == homeRow.mirrorIndex) null else letterGeometry) {
@@ -2015,6 +2033,7 @@ fun KeyboardRowWithConfig(
                 shadowEnabled = config.shadowEnabled,
                 shadowElevation = config.shadowElevation,
                 shadowShapeRadius = config.shadowShapeRadius,
+                longPressOverride = switchSideLongPress,
             )
             }
         }

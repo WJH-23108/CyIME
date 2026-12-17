@@ -342,6 +342,11 @@ fun SwipeableKeyButton(
     flickThresholdDp: Float = 24f,
     /** Long-press delay for [longPressItems]; null keeps the default menu delay. */
     longPressTimeoutMillis: Long? = null,
+    /**
+     * 单手贴边时，靠拇指一侧最外列字母的长按改成换边（见 isOneHandedEdgeLetter）。
+     * 传了就把这个键原来的长按气泡/角标长按让位给它；点按和滑动照旧。
+     */
+    longPressOverride: (() -> Unit)? = null,
     /** Transparent row-edge space belongs to this key's gestures, but not its keycap. */
     edgeContentPadding: PaddingValues = PaddingValues(0.dp),
     /** 右上角角标文字（如 T9 数字键的数字浮标） */
@@ -645,7 +650,17 @@ fun SwipeableKeyButton(
     val effectiveActions = if (bindings.isEmpty() || letterSwipeLayout ||
         flick != null || letterGroup?.length != 1 || inputActions.onLetterSwipeAction == null) gestureActions
         else gestureActions.withLetterSwipes(letterGroup.lowercase(), bindings, inputActions.onLetterSwipeAction)
-    val currentActions by rememberUpdatedState(effectiveActions.let { actions ->
+    // 单手换边只管长按：清掉字母气泡、角标长按那一层，点按和四个方向的手势一个都不动。
+    val resolvedActions = if (longPressOverride != null) effectiveActions.copy(
+        onLongPress = longPressOverride,
+        longPressItems = emptyList(),
+        longPressCenterItems = emptyList(),
+        onLongPressSelect = null,
+        longPressBubbleText = null,
+        longPressDrawableIds = emptyList(),
+        longPressCancelBelow = false,
+    ) else effectiveActions
+    val currentActions by rememberUpdatedState(resolvedActions.let { actions ->
         // 没有任何方向手势的键：滑出去以后交给键盘找手指下的键，松手按那个键。
         if (!slideTaps || ctrlTargets == null || actions.onUp != null || actions.onDown != null || actions.onLeft != null ||
             actions.onRight != null || actions.freeDirection || actions.blockUpSwipe || actions.blockDownSwipe) actions
@@ -686,7 +701,7 @@ fun SwipeableKeyButton(
     } ?: KanaFlickDirection.TAP
     // 「长按输入」时按住就是要长按出角标：方向盘不再按住 180 毫秒就弹，免得按下去先冒出方向盘再换成角标气泡；
     // 拂出去时照样出方向盘（用户 11-09：按下时不出气泡，到点输入时才出，松手消失）。
-    val holdCommitsSymbol = gestureActions.longPressBubbleText != null
+    val holdCommitsSymbol = resolvedActions.longPressBubbleText != null
     if (discKey && !holdCommitsSymbol) LaunchedEffect(isPressed) {
         if (isPressed) {
             delay(FLICK_DISC_HOLD_MS)
@@ -816,7 +831,7 @@ fun SwipeableKeyButton(
                 shiftHovered || slideHovered || (isPressed && !longPressShown && shiftTargets?.sliding != true)
             },
                 // 键缝动效的长按进度：按这个键实际生效的那套手势算（角标长按、长按菜单、九键数字），没有长按就不画。
-                gapLightHoldMillis = effectiveActions.longPressDelayMillis(
+                gapLightHoldMillis = resolvedActions.longPressDelayMillis(
                     androidx.compose.ui.platform.LocalViewConfiguration.current.longPressTimeoutMillis),
                 slideLit = slideGlow)
             .then(if (hexagonal) Modifier.honeycombLabelArea() else Modifier),

@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -42,6 +43,25 @@ import kotlin.math.roundToInt
 
 /** 单手键盘停靠到宿主窗口的哪一侧。 */
 enum class OneHandedSide { LEFT, RIGHT }
+
+/**
+ * 现在单手键盘停靠在宿主哪一侧，由 FloatingKeyboardContainer 按目标几何提供；不是单手时为 null。
+ * 字母键只在这时把靠拇指一侧最外列的长按让给「换边」。
+ */
+internal val LocalOneHandedDockedSide = compositionLocalOf<OneHandedSide?> { null }
+
+/**
+ * 单手贴边时靠拇指这一侧的最外列字母：左贴边是 q/a/z，右贴边是 p/l/m（例如左手的 A、右手的 L）。
+ * 只认标准 26 键的单字母键；合并键、功能键、九键不算。
+ */
+internal fun isOneHandedEdgeLetter(key: String, side: OneHandedSide): Boolean {
+    if (key.length != 1) return false
+    val c = key[0].lowercaseChar()
+    return when (side) {
+        OneHandedSide.LEFT -> c == 'q' || c == 'a' || c == 'z'
+        OneHandedSide.RIGHT -> c == 'p' || c == 'l' || c == 'm'
+    }
+}
 
 /**
  * 固定键盘缩窄停靠到一侧时，另一侧空白区域的用途：
