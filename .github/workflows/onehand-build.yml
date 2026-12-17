@@ -88,7 +88,21 @@ jobs:
           EOF
 
       - name: Build release APK
-        run: ./gradlew assembleRelease --no-daemon
+        run: |
+          set -o pipefail
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee /tmp/release-build.log
+
+      - name: Save release build log on failure
+        if: failure()
+        run: |
+          git config --global user.email "actions@github.com"
+          git config --global user.name "github-actions[bot]"
+          mkdir -p build-logs
+          cp /tmp/release-build.log build-logs/release-build.log
+          git checkout -B ci/onehand-release-log
+          git add -f build-logs/release-build.log
+          git commit -m "ci: release build failure log"
+          git push --force origin HEAD:refs/heads/ci/onehand-release-log
 
       - name: Collect APK and checksums
         run: |
