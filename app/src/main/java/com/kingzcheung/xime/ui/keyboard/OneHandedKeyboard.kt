@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -37,11 +38,56 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.kingzcheung.xime.settings.CustomKeyboardLayout
+import com.kingzcheung.xime.settings.InputLayout
+import com.kingzcheung.xime.settings.LayoutKind
 import com.kingzcheung.xime.ui.theme.LocalKeyboardPalette
 import kotlin.math.roundToInt
 
 /** 单手键盘停靠到宿主窗口的哪一侧。 */
 enum class OneHandedSide { LEFT, RIGHT }
+
+/** 正常全宽固定键盘时提供 true：长按最外列字母直接进入所在一侧的单手模式。 */
+internal val LocalOneHandedDockEntryAllowed = compositionLocalOf { false }
+
+/**
+ * 单手长按入口只给界面标为「26键」的标准字母布局（含各语言 QWERTY 26 键）。
+ * 14/17/18 键、九键、注音、AZERTY 换排列、Colemak/Cyletix10/Typewise 和自建布局都不参与。
+ */
+internal fun isOneHandedDock26KeyLayout(
+    layout: InputLayout,
+    letterLayout: CustomKeyboardLayout?,
+    fourteenKey: Boolean,
+    zhuyin: Boolean,
+): Boolean = !fourteenKey && !zhuyin && letterLayout == null &&
+    layout.kind == LayoutKind.ALPHABETIC &&
+    layout.displayName == InputLayout.QWERTY.displayName
+
+/**
+ * 26 键的「最外列字母」按实际渲染行的位置算：这一行第一个 / 最后一个拉丁字母键。
+ * 不按字母名硬编码——例如西语 26 键第二排末尾是 ñ，不是 l。
+ */
+internal fun oneHandedEdgeSideForRow(row: List<String>, index: Int): OneHandedSide? {
+    if (index !in row.indices || !isOneHandedRowLetter(row[index])) return null
+    val first = row.indexOfFirst(::isOneHandedRowLetter)
+    val last = row.indexOfLast(::isOneHandedRowLetter)
+    return when (index) {
+        first -> OneHandedSide.LEFT
+        last -> OneHandedSide.RIGHT
+        else -> null
+    }
+}
+
+private fun isOneHandedRowLetter(key: String): Boolean {
+    val char = key.singleOrNull() ?: return false
+    return char.isLetter() && Character.UnicodeScript.of(char.code) == Character.UnicodeScript.LATIN
+}
+
+/** 长按最外列字母时，主气泡上方独立小胶囊里的箭头：往哪边停靠，箭头就指向哪边。 */
+internal fun oneHandedDockArrow(side: OneHandedSide): String = when (side) {
+    OneHandedSide.LEFT -> "←"
+    OneHandedSide.RIGHT -> "→"
+}
 
 /**
  * 固定键盘缩窄停靠到一侧时，另一侧空白区域的用途：

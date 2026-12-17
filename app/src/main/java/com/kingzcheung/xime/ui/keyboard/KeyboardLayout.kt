@@ -214,6 +214,10 @@ fun KeyboardLayout(
     } else null
     // 注音（大千）：11 列，下面三行 10 键缩进半键，没有 Shift，删除键在第四行末尾。
     val zhuyin = !isAsciiMode && uiState.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.ZHUYIN
+    // 正常全宽、标准 26 键时才把最外列字母长按交给单手入口；其它键数/排列不参与。
+    val oneHandedDockEntryAllowed = LocalOneHandedDockEntryAllowed.current &&
+        isOneHandedDock26KeyLayout(uiState.inputProfile.layout, letterLayout, fourteenKey, zhuyin)
+    val oneHandedDock = callbacks.onOneHandedDock
     // 数字行（默认关）：字母上方一排，键和顺序在「按键符号 → 数字行」里改；注音不加（见 [numberRowShown]）。
     val numberRowPrefs = LocalKeyboardInputPreferences.current
     val numberKeys = remember(numberRowPrefs.numberRow, zhuyin, numberRowPrefs.sideSymbols) {
@@ -865,6 +869,8 @@ fun KeyboardLayout(
                                 onGestureAction = onGestureAction,
                                 configVersion = cfgVer,
                                 splitAt = splitAt0, splitGap = splitGapDp, splitRow = 0,
+                                oneHandedDockEntryAllowed = oneHandedDockEntryAllowed,
+                                onOneHandedDock = oneHandedDock,
                             )
                         }
                     }
@@ -926,6 +932,8 @@ fun KeyboardLayout(
                                 configVersion = cfgVer,
                                 splitAt = splitAt1, splitGap = splitGapDp, splitRow = 1,
                                 splitRightG = splitRightG,
+                                oneHandedDockEntryAllowed = oneHandedDockEntryAllowed,
+                                onOneHandedDock = oneHandedDock,
                             )
                         }
                     }
@@ -1111,6 +1119,14 @@ fun KeyboardLayout(
                                         }
                                         Unit
                                     } }
+                                    // 正常全宽 26 键：主气泡上方独立小胶囊放箭头；滑进它松手才进入同侧单手。
+                                    val dockSide = if (oneHandedDockEntryAllowed) {
+                                        oneHandedEdgeSideForRow(bottomKeys, bottomKeys.indexOf(key))
+                                    } else null
+                                    val dockLongPress: (() -> Unit)? = if (dockSide != null && oneHandedDock != null) {
+                                        { oneHandedDock.invoke(dockSide) }
+                                    } else null
+                                    val dockArrow = dockSide?.let(::oneHandedDockArrow)
 
                                     SwipeableKeyButton(
                                         layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
@@ -1152,6 +1168,8 @@ fun KeyboardLayout(
                                         shadowEnabled = shadowEnabled,
                                         shadowElevation = shadowElevation,
                                         shadowShapeRadius = shadowShapeRadius,
+                                        longPressUpItem = dockArrow,
+                                        onLongPressUp = dockLongPress,
                                     )
                                 }
                             }
@@ -1872,6 +1890,9 @@ fun KeyboardRowWithConfig(
     splitRow: Int = 0,
     /** 分体中排右半开头再放一个 G（设置「右半边也放 G 键」），见 [SplitKeyboardGeometry.homeRowWithRightG]。 */
     splitRightG: Boolean = false,
+    /** 正常全宽 26 键时最外列字母长按进入同侧单手（左列首键 → 左手，右列末键 → 右手，见 [oneHandedEdgeSideForRow]）。 */
+    oneHandedDockEntryAllowed: Boolean = false,
+    onOneHandedDock: ((OneHandedSide) -> Unit)? = null,
 ) {
     val customLayout = LocalCustomLayout.current
     // 14 键合并键与自定义布局一样按字母数占位，和 26 键同一网格对齐。
@@ -1967,6 +1988,12 @@ fun KeyboardRowWithConfig(
                 }
                 Unit
             } }
+            // 正常全宽 26 键：主气泡上方独立小胶囊放箭头；滑进它松手才进入同侧单手。
+            val dockSide = if (oneHandedDockEntryAllowed) oneHandedEdgeSideForRow(rowKeys, index) else null
+            val dockLongPress: (() -> Unit)? = if (dockSide != null && onOneHandedDock != null) {
+                { onOneHandedDock.invoke(dockSide) }
+            } else null
+            val dockArrow = dockSide?.let(::oneHandedDockArrow)
 
             // 补上的 G 不登记字母位置：滑行与邻键纠错仍只认左半那个 G。
             CompositionLocalProvider(LocalLetterGeometry provides if (index == homeRow.mirrorIndex) null else letterGeometry) {
@@ -2015,6 +2042,8 @@ fun KeyboardRowWithConfig(
                 shadowEnabled = config.shadowEnabled,
                 shadowElevation = config.shadowElevation,
                 shadowShapeRadius = config.shadowShapeRadius,
+                longPressUpItem = dockArrow,
+                onLongPressUp = dockLongPress,
             )
             }
         }

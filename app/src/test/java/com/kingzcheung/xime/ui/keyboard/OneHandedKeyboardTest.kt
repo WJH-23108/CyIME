@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.keyboard.QuickActionLayout
 import com.kingzcheung.xime.keyboard.ToolbarButton
+import com.kingzcheung.xime.settings.InputLayout
+import com.kingzcheung.xime.settings.LayoutKind
 import com.kingzcheung.xime.settings.SettingsPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -211,5 +213,51 @@ class OneHandedKeyboardTest {
         assertEquals(OneHandedReturn(640, 0), SettingsPreferences.getOneHandedReturn(app, false))
         SettingsPreferences.clearOneHandedReturn(app, false)
         assertNull(SettingsPreferences.getOneHandedReturn(app, false))
+    }
+
+    /** 最外列按实际渲染行的首/尾拉丁字母键算，不按字母名写死。 */
+    @Test fun oneHandedEdgeLettersFollowRenderedOuterColumns() {
+        val qwerty = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm").map { it.map(Char::toString) }
+        assertEquals(OneHandedSide.LEFT, oneHandedEdgeSideForRow(qwerty[0], 0))
+        assertEquals(OneHandedSide.RIGHT, oneHandedEdgeSideForRow(qwerty[0], 9))
+        assertNull(oneHandedEdgeSideForRow(qwerty[0], 1))
+        assertEquals(OneHandedSide.LEFT, oneHandedEdgeSideForRow(qwerty[1], 0))
+        assertEquals(OneHandedSide.RIGHT, oneHandedEdgeSideForRow(qwerty[1], 8))
+        assertEquals(OneHandedSide.LEFT, oneHandedEdgeSideForRow(qwerty[2], 0))
+        assertEquals(OneHandedSide.RIGHT, oneHandedEdgeSideForRow(qwerty[2], 6))
+        assertEquals("大写键值也认", OneHandedSide.LEFT,
+            oneHandedEdgeSideForRow("QWERTYUIOP".map(Char::toString), 0))
+
+        // 西语 26 键第二排末尾有 ñ：它才是右列；l 不再算。
+        val spanishRow = "asdfghjklñ".map(Char::toString)
+        assertEquals(OneHandedSide.RIGHT, oneHandedEdgeSideForRow(spanishRow, 9))
+        assertNull(oneHandedEdgeSideForRow(spanishRow, 8))
+
+        // 日语 26 键的长音 ー 不是拉丁字母，不抢最右列；L 仍是右列。
+        val japaneseRow = "asdfghjklー".map(Char::toString)
+        assertNull(oneHandedEdgeSideForRow(japaneseRow, 9))
+        assertEquals(OneHandedSide.RIGHT, oneHandedEdgeSideForRow(japaneseRow, 8))
+
+        assertNull("14 键合并键不算单字母键", oneHandedEdgeSideForRow(listOf("qw", "er", "ty", "ui", "op"), 0))
+        assertNull("功能键不算", oneHandedEdgeSideForRow(listOf("delete"), 0))
+        assertEquals("←", oneHandedDockArrow(OneHandedSide.LEFT))
+        assertEquals("→", oneHandedDockArrow(OneHandedSide.RIGHT))
+    }
+
+    /** 单手入口只给界面标为 26 键的标准字母布局；其它键数、换排列、自建布局全部关掉。 */
+    @Test fun oneHandedDockOnlyAppliesToStandard26KeyLetterLayouts() {
+        assertTrue(isOneHandedDock26KeyLayout(InputLayout.QWERTY, null, false, false))
+        assertTrue("西语等标 26键 的 QWERTY 语言键盘也算",
+            isOneHandedDock26KeyLayout(InputLayout("qwerty_spanish", "26键", LayoutKind.ALPHABETIC), null, false, false))
+        assertFalse(isOneHandedDock26KeyLayout(InputLayout("azerty_french", "AZERTY", LayoutKind.ALPHABETIC), null, false, false))
+        assertFalse(isOneHandedDock26KeyLayout(InputLayout("jcuken_russian", "ЙЦУКЕН", LayoutKind.ALPHABETIC), null, false, false))
+        assertFalse(isOneHandedDock26KeyLayout(InputLayout("dubeolsik_korean", "두벌식", LayoutKind.ALPHABETIC), null, false, false))
+        assertFalse(isOneHandedDock26KeyLayout(InputLayout.MERGED14, null, true, false))
+        assertFalse(isOneHandedDock26KeyLayout(InputLayout("qwerty_17", "17键", LayoutKind.MERGED), null, false, false))
+        assertFalse(isOneHandedDock26KeyLayout(InputLayout.QWERTY, null, false, true))
+        assertFalse("自定义换排列不算",
+            isOneHandedDock26KeyLayout(InputLayout("colemak", "Colemak", LayoutKind.ALPHABETIC), null, false, false))
+        assertFalse("就算显示 26键，有自建排列也不算",
+            isOneHandedDock26KeyLayout(InputLayout.QWERTY, com.kingzcheung.xime.settings.ColemakLayout.preset, false, false))
     }
 }

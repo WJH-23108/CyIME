@@ -76,6 +76,15 @@ data class BubbleDrawData(
     val gapPx: Float = 0f,
     /** 长按胶囊首尾横向呼吸留白（像素）；普通单键按压浮标为 0。 */
     val capsulePadPx: Float = 0f,
+    /** 正常全宽长按最外列字母时，主气泡上方独立小胶囊的箭头（← / →）；null 不画。 */
+    val longPressUpItem: String? = null,
+    val longPressUpSelected: Boolean = false,
+    /** 上方小胶囊相对整个气泡画布的位置和大小（px）。 */
+    val longPressUpLeft: Float = 0f,
+    val longPressUpWidth: Float = 0f,
+    val longPressUpHeight: Float = 0f,
+    /** 画布顶部给上方小胶囊+间隙让出的高度；主气泡从 y=topInsetPx 开始画。 */
+    val topInsetPx: Float = 0f,
     /** 动画中的高亮位置（可在两项之间）；静止时等于 [selectedLongPressIndex]。 */
     val selectedPosition: Float = selectedLongPressIndex.toFloat(),
     /** 长按选项从按键气泡展开的进度：0 是按键上方的圆气泡，1 是完整的选项条。 */
@@ -310,6 +319,12 @@ internal fun measureSwipeBubble(swipeState: SwipeState, keyBounds: Rect, keyBack
     // 长按胶囊干脆悬停在按键上方，不再画脱离的小三角；普通单键按压浮标维持原间距。
     val gapPx = with(density) { (if (isLongPressMode) 8.dp else 6.dp).toPx() } * bubbleScale
     val boxTop = keyBounds.top - bodyHeightPx - gapPx
+    // 长按最外列字母时主气泡上方另外浮一个独立小胶囊（只放 ←/→）。主气泡整个下移，画布同步抬高。
+    val upItem = if (isLongPressMode) swipeState.longPressUpItem else null
+    val upHeightPx = if (upItem != null) bodyHeightPx else 0f
+    val upWidthPx = if (upItem != null) minOf(bodyHeightPx * 1.12f, bodyWidth) else 0f
+    val upGapPx = if (upItem != null) with(density) { 8.dp.toPx() } * bubbleScale else 0f
+    val topInsetPx = upHeightPx + upGapPx
     val bodyLeftInBox = bodyLeft - boxLeft
     val pointerLeftInBox = pointerLeft - boxLeft
     val pathBodyLeft = bodyLeftInBox
@@ -319,7 +334,7 @@ internal fun measureSwipeBubble(swipeState: SwipeState, keyBounds: Rect, keyBack
 
     return BubbleDrawData(
         boxLeft = boxLeft,
-        boxTop = boxTop,
+        boxTop = boxTop - topInsetPx,
         pathBodyLeft = pathBodyLeft,
         pathBodyWidth = pathBodyWidth,
         pointerLeftInBox = pointerLeftInBox,
@@ -347,6 +362,12 @@ internal fun measureSwipeBubble(swipeState: SwipeState, keyBounds: Rect, keyBack
         accentArgb = accentArgb,
         gapPx = gapPx,
         capsulePadPx = capsulePadPx,
+        longPressUpItem = upItem,
+        longPressUpSelected = swipeState.longPressUpSelected,
+        longPressUpLeft = (bodyLeft - boxLeft) + (bodyWidth - upWidthPx) / 2f,
+        longPressUpWidth = upWidthPx,
+        longPressUpHeight = upHeightPx,
+        topInsetPx = topInsetPx,
     )
 }
 
@@ -359,6 +380,12 @@ internal fun paintSwipeBubble(canvas: android.graphics.Canvas, data: BubbleDrawD
     if (alpha <= 0f) return
     canvas.withSave {
         canvas.translate(data.boxLeft, data.boxTop)
+        val topInsetPx = data.topInsetPx
+        if (data.isLongPressMode && data.longPressUpItem != null) {
+            drawLongPressUpBubble(canvas, data, alpha)
+        }
+        canvas.save()
+        canvas.translate(0f, topInsetPx)
 
         // 选项按完整的条排，画出来的底板从按键上方的圆气泡横向长到整条（[BubbleDrawData.reveal]）。
         val fullLeft = data.pathBodyLeft
@@ -468,7 +495,37 @@ internal fun paintSwipeBubble(canvas: android.graphics.Canvas, data: BubbleDrawD
             canvas.drawText(data.displayText, textCenterX, textY, bubbleTextPaint)
             canvas.restore()
         }
+        canvas.restore()
     }
+}
+
+/** 主气泡上方独立小胶囊：默认和主菜单一样底色；选中时整格变强调色。只在长按菜单有上方项时画。 */
+private fun drawLongPressUpBubble(canvas: android.graphics.Canvas, data: BubbleDrawData, alpha: Float) {
+    val item = data.longPressUpItem ?: return
+    val width = data.longPressUpWidth
+    val height = data.longPressUpHeight
+    if (width <= 0f || height <= 0f) return
+    val a = alpha * data.reveal.coerceIn(0f, 1f)
+    if (a <= 0f) return
+    val left = data.longPressUpLeft
+    val radius = height / 2f
+    val accent = withAlpha(data.accentArgb, 0xFF)
+    val selected = data.longPressUpSelected
+    bubbleFillPaint.color = fade(if (selected) accent else data.bgColor, a)
+    bubbleFillPaint.setShadowLayer(
+        data.shadowRadiusPx * 0.75f,
+        0f,
+        data.shadowRadiusPx * 0.22f,
+        fade(android.graphics.Color.argb(0x46, 0, 0, 0), a),
+    )
+    canvas.drawRoundRect(left, 0f, left + width, height, radius, radius, bubbleFillPaint)
+    bubbleLabelPaint.color = fade(if (selected) contrastOnAccent(accent) else withAlpha(data.textColor, 0xE6), a)
+    bubbleLabelPaint.textSize = data.selectedFontSizePx
+    bubbleLabelPaint.textAlign = Paint.Align.CENTER
+    bubbleLabelPaint.isFakeBoldText = selected
+    bubbleLabelPaint.typeface = data.keyLabelTypeface
+    val textY = height / 2f - (bubbleLabelPaint.fontMetrics.ascent + bubbleLabelPaint.fontMetrics.descent) / 2f
+    canvas.drawText(item, left + width / 2f, textY, bubbleLabelPaint)
 }
 
 /**
