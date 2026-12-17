@@ -73,14 +73,22 @@ jobs:
       - name: Run one-handed tests
         run: |
           set -o pipefail
-          ./gradlew :app:testDebugUnitTest --no-daemon \
-            --tests "com.kingzcheung.xime.ui.keyboard.OneHandedKeyboardTest" \
-            --tests "com.kingzcheung.xime.ui.keyboard.OneHandedEdgeLongPressTest" \
-            --tests "com.kingzcheung.xime.ui.keyboard.OneHandedUpBubbleGeometryTest" \
-            --tests "com.kingzcheung.xime.ui.keyboard.OneHandedReturnTest" \
-            --tests "com.kingzcheung.xime.ui.keyboard.OneHandedReturnGuardTest" \
-            --tests "com.kingzcheung.xime.ui.render.OneHandedSideRailRenderTest" \
-            2>&1 | tee /tmp/release-test.log
+          for attempt in 1 2; do
+            echo "one-handed tests attempt $attempt"
+            if ./gradlew :app:testDebugUnitTest --no-daemon \
+              --tests "com.kingzcheung.xime.ui.keyboard.OneHandedKeyboardTest" \
+              --tests "com.kingzcheung.xime.ui.keyboard.OneHandedEdgeLongPressTest" \
+              --tests "com.kingzcheung.xime.ui.keyboard.OneHandedUpBubbleGeometryTest" \
+              --tests "com.kingzcheung.xime.ui.keyboard.OneHandedReturnTest" \
+              --tests "com.kingzcheung.xime.ui.keyboard.OneHandedReturnGuardTest" \
+              --tests "com.kingzcheung.xime.ui.render.OneHandedSideRailRenderTest" \
+              2>&1 | tee /tmp/release-test.log; then
+              break
+            fi
+            if [ "$attempt" = "2" ]; then exit 1; fi
+            echo "retrying after test setup failure (MavenArtifactFetcher network?)"
+            sleep 5
+          done
 
       - name: Summarize one-handed test results
         if: always()
