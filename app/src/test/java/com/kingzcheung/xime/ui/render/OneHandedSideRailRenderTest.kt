@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -221,6 +222,105 @@ class OneHandedSideRailRenderTest {
         rule.waitForIdle()
         assertEquals(-38, offsetX)
         rule.onNodeWithTag("one-handed-expand").assertExists().performClick()
+        rule.waitForIdle()
+        assertEquals(411, cardWidth)
+        rule.onAllNodesWithTag("one-handed-side-rail").assertCountEquals(0)
+    }
+
+    /** 换边时只有卡片这一层的位移在变：动画中间帧不应再重组键盘内容。 */
+    @Test fun switchingSidesMovesTheCardLayerWithoutRecomposingKeyboardContent() {
+        val palette = resolveKeyboardPalette("pure_black", true)
+        var offsetX by mutableIntStateOf(38)
+        var contentCompositions = 0
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalKeyboardPalette provides palette) {
+                    Box(
+                        modifier = Modifier.width(411.dp).height(290.dp).background(Color(0xFF141824)),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        FloatingKeyboardContainer(
+                            isFloatingMode = false,
+                            scaleFactor = 1f,
+                            offsetX = 0,
+                            offsetY = 0,
+                            contentHeightDp = 290,
+                            backgroundColor = palette.background,
+                            onDrag = { _, _ -> },
+                            onDragEnd = {},
+                            fixedWidthDp = 335,
+                            fixedOffsetX = offsetX,
+                            resolvedWidthDp = 335,
+                            onOneHandedSwitchSide = { offsetX = -offsetX },
+                            onOneHandedExpand = {},
+                            onOneHandedResize = {},
+                        ) {
+                            SideEffect { contentCompositions++ }
+                            Box(Modifier.fillMaxSize()) { Text("CyIME") }
+                        }
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(300)
+        offsetX = -38
+        rule.mainClock.advanceTimeByFrame()
+        val atSwitch = contentCompositions
+        rule.mainClock.advanceTimeBy(80)
+        assertEquals("换边动画中间帧不应重组键盘内容", atSwitch, contentCompositions)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(-38, offsetX)
+        val left = rule.onNodeWithTag("fixed-keyboard-card").fetchSemanticsNode().boundsInRoot.left
+        assertTrue("换边后卡片应停到左边，实际 left=$left", left <= 1f)
+    }
+
+    /** 恢复全宽：宽度动画期间只改图层，不每帧换键盘约束（那会让 BoxWithConstraints 里的整块键盘重组）。 */
+    @Test fun expandingToFullWidthDoesNotRecomposeKeyboardContentDuringAnimation() {
+        val palette = resolveKeyboardPalette("pure_black", true)
+        var cardWidth by mutableIntStateOf(335)
+        var offsetX by mutableIntStateOf(38)
+        var contentCompositions = 0
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalKeyboardPalette provides palette) {
+                    Box(
+                        modifier = Modifier.width(411.dp).height(290.dp).background(Color(0xFF141824)),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        FloatingKeyboardContainer(
+                            isFloatingMode = false,
+                            scaleFactor = 1f,
+                            offsetX = 0,
+                            offsetY = 0,
+                            contentHeightDp = 290,
+                            backgroundColor = palette.background,
+                            onDrag = { _, _ -> },
+                            onDragEnd = {},
+                            fixedWidthDp = cardWidth,
+                            fixedOffsetX = offsetX,
+                            resolvedWidthDp = cardWidth,
+                            onOneHandedSwitchSide = { offsetX = -offsetX },
+                            onOneHandedExpand = { cardWidth = 411; offsetX = 0 },
+                            onOneHandedResize = {},
+                        ) {
+                            SideEffect { contentCompositions++ }
+                            Box(Modifier.fillMaxSize()) { Text("CyIME") }
+                        }
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(300)
+        cardWidth = 411
+        offsetX = 0
+        rule.mainClock.advanceTimeByFrame()
+        val afterExpand = contentCompositions
+        rule.mainClock.advanceTimeBy(80)
+        assertEquals("宽度动画中间帧不应重组键盘内容", afterExpand, contentCompositions)
+        rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertEquals(411, cardWidth)
         rule.onAllNodesWithTag("one-handed-side-rail").assertCountEquals(0)

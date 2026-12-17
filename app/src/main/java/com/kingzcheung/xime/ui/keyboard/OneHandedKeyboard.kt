@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -42,6 +43,31 @@ import kotlin.math.roundToInt
 
 /** 单手键盘停靠到宿主窗口的哪一侧。 */
 enum class OneHandedSide { LEFT, RIGHT }
+
+/** 正常全宽固定键盘时提供 true：长按最外列字母直接进入所在一侧的单手模式。 */
+internal val LocalOneHandedDockEntryAllowed = compositionLocalOf { false }
+
+/**
+ * 26 键字母里「单边字母」的归属：左边一列 Q/A/Z 进左手单手，右边一列 P/L/M 进右手单手。
+ * 合并键、功能键、九键不是单字母键，不算。
+ */
+internal fun oneHandedEdgeSide(key: String): OneHandedSide? {
+    if (key.length != 1) return null
+    return when (key[0].lowercaseChar()) {
+        'q', 'a', 'z' -> OneHandedSide.LEFT
+        'p', 'l', 'm' -> OneHandedSide.RIGHT
+        else -> null
+    }
+}
+
+internal fun isOneHandedEdgeLetter(key: String, side: OneHandedSide): Boolean =
+    oneHandedEdgeSide(key) == side
+
+/** 长按最外列字母时，并排在原有长按气泡末尾的单手项：往哪边停靠，箭头就指向哪边。 */
+internal fun oneHandedDockArrow(side: OneHandedSide): String = when (side) {
+    OneHandedSide.LEFT -> "←"
+    OneHandedSide.RIGHT -> "→"
+}
 
 /**
  * 固定键盘缩窄停靠到一侧时，另一侧空白区域的用途：

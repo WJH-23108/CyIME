@@ -242,6 +242,8 @@ data class KeyboardCallbacks(
     val onOneHandedToggle: (() -> Unit)? get() = floating.onOneHandedToggle
     val onOneHandedSwitchSide: (() -> Unit)? get() = floating.onOneHandedSwitchSide
     val onOneHandedExpand: (() -> Unit)? get() = floating.onOneHandedExpand
+    /** 正常全宽时，长按最外列字母进入所在一侧的单手模式。 */
+    val onOneHandedDock: ((OneHandedSide) -> Unit)? get() = floating.onOneHandedDock
 }
 
 /** 滑行（英文、中文、九键）：识别结果、实时预览和排序用的上文。见 [KeyboardCallbacks]。 */
@@ -502,4 +504,5 @@ data class FloatingCallbacks(
     val onOneHandedToggle: (() -> Unit)? = null,
     val onOneHandedSwitchSide: (() -> Unit)? = null,
     val onOneHandedExpand: (() -> Unit)? = null,
+    val onOneHandedDock: ((OneHandedSide) -> Unit)? = null,
 )

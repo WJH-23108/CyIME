@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -76,6 +78,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -174,6 +177,8 @@ internal fun FloatingKeyboardContainer(
     onCornerHandlesPositioned: (List<android.graphics.Rect>) -> Unit = {},
     onOneHandedSwitchSide: (() -> Unit)? = null,
     onOneHandedExpand: (() -> Unit)? = null,
+    /** 正常全宽时，长按最外列字母进入指定一侧的单手模式（左列 A → 左手，右列 L → 右手）。 */
+    onOneHandedDock: ((OneHandedSide) -> Unit)? = null,
     onOneHandedResize: (() -> Unit)? = null,
     onOneHandedHaptic: (() -> Unit)? = null,
     onSideControlsPositioned: (List<android.graphics.Rect>) -> Unit = {},
@@ -308,11 +313,6 @@ internal fun FloatingKeyboardContainer(
                     }
                 }
 
-                val curWidth = widthAnim.value.dp.coerceIn(1.dp, hostWidth)
-                val curTravel = ((hostWidth - curWidth) / 2f).value.coerceAtLeast(0f)
-                val curShift = shiftAnim.value.coerceIn(-curTravel, curTravel)
-                val curCardLeft = curTravel + curShift
-
                 val sideState = if (validHost && oneHandedAllowed && onOneHandedSwitchSide != null && onOneHandedExpand != null) {
                     resolveOneHandedSideState(
                         hostWidthDp = hostWidth.value,
@@ -327,14 +327,19 @@ internal fun FloatingKeyboardContainer(
                 }
                 val isSideControlsTarget = sideState.mode == OneHandedEmptySideMode.SIDE_CONTROLS
                 var keepUnifiedDuringExpand by remember { mutableStateOf(false) }
-                LaunchedEffect(isSideControlsTarget, curWidth.value >= hostWidth.value - 1f, widthAnim.isRunning) {
+                // 动画值只在协程里观察，不进组合：以前把 curWidth 写进 LaunchedEffect 的 key，进度每变一帧就重组整块键盘。
+                LaunchedEffect(isSideControlsTarget, targetWidth) {
                     if (isSideControlsTarget) {
                         keepUnifiedDuringExpand = true
-                    } else if (curWidth.value >= hostWidth.value - 1f || !widthAnim.isRunning) {
+                    } else {
+                        snapshotFlow { widthAnim.isRunning to widthAnim.value }
+                            .first { (running, value) ->
+                                !running && kotlin.math.abs(value - targetWidth.value) <= 0.25f
+                            }
                         keepUnifiedDuringExpand = false
                     }
                 }
-                val unifiedSidePanel = isSideControlsTarget || (keepUnifiedDuringExpand && curWidth.value < hostWidth.value - 1f)
+                val unifiedSidePanel = isSideControlsTarget || keepUnifiedDuringExpand
                 val showLeftRail = isSideControlsTarget && sideState.dockedSide == OneHandedSide.RIGHT
                 val showRightRail = isSideControlsTarget && sideState.dockedSide == OneHandedSide.LEFT
                 var lastLeftRail by remember { mutableStateOf(sideState) }
@@ -348,8 +353,9 @@ internal fun FloatingKeyboardContainer(
                 fun effectiveTopCorner(tl: Boolean, tr: Boolean) =
                     if (!effectiveSidesFilled || (tl && tr)) fixedTopCorner else 0.dp
 
-                val touchesLeft = curShift <= -curTravel + 0.5f
-                val touchesRight = curShift >= curTravel - 0.5f
+                // 圆角跟目标停靠侧走；动画中用哪一侧的圆角不影响手感，免得为了它每帧重组。
+                val touchesLeft = targetShift <= -travel + 0.5f
+                val touchesRight = targetShift >= travel - 0.5f
                 val undockPull = remember { UndockPullState() }
 
                 Box(
@@ -364,11 +370,27 @@ internal fun FloatingKeyboardContainer(
                         )
                 ) {
                     CompositionLocalProvider(
-                        LocalUnifiedSideBackdropActive provides (unifiedSidePanel && unifiedSideBackdrop != null)
+                        LocalUnifiedSideBackdropActive provides (unifiedSidePanel && unifiedSideBackdrop != null),
+                        // 只有正常全宽（没在单手停靠）时才把最外列字母的长按让给「进入这一侧单手」。
+                        LocalOneHandedDockEntryAllowed provides (
+                            validHost && oneHandedAllowed && onOneHandedDock != null &&
+                                sideState.mode == OneHandedEmptySideMode.NONE
+                            ),
                     ) {
                         Box(Modifier.align(Alignment.TopCenter)
-                            .absoluteOffset(x = curShift.dp)
-                            .width(curWidth).fillMaxSize()
+                            // 卡片始终按目标宽度测量；宽度变化只在 graphicsLayer 的绘制阶段读动画值。
+                            // 以前每帧在组合里读 widthAnim/shiftAnim，整块键盘跟着每帧重组、重测。
+                            .absoluteOffset(x = targetShift.dp)
+                            .width(targetWidth).fillMaxSize()
+                            .graphicsLayer {
+                                if (targetWidth.value > 0f) {
+                                    scaleX = widthAnim.value / targetWidth.value
+                                    val currentLeft = (hostWidth.value - widthAnim.value) / 2f + shiftAnim.value
+                                    val targetLeft = travel + targetShift
+                                    translationX = (currentLeft - targetLeft) * density.density
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
+                            }
                             .clip(effectiveCardShape(touchesLeft, touchesRight))
                             .testTag("fixed-keyboard-card")
                             .then(if (onUndock != null) Modifier.undockPull(undockPull, onUndock) else Modifier)
@@ -378,7 +400,7 @@ internal fun FloatingKeyboardContainer(
                                 onCardPositioned(pos.x.roundToInt(), pos.y.roundToInt(),
                                     (pos.x + coords.size.width).roundToInt(), (pos.y + coords.size.height).roundToInt())
                             }) {
-                            SafeContent(curCardLeft, curTravel - curShift) {
+                            SafeContent(targetCardLeft, travel - targetShift) {
                                 CompositionLocalProvider(LocalKeyboardCardTopCorner provides effectiveTopCorner(touchesLeft, touchesRight)) {
                                     LanguageMenuPanel { keyboardContent() }
                                 }

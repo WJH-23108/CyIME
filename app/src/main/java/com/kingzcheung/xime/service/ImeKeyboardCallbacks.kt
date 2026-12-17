@@ -696,6 +696,7 @@ internal fun rememberImeKeyboardCallbacks(
             floating = FloatingCallbacks(
                 onFloatingModeChange = { enabled -> service.schemaController.toggleFloatingMode(enabled, floatingMinY, persist = !service.uiState.value.showKeyboardResize) },
                 onOneHandedToggle = { service.toggleOneHandedMode() },
+                onOneHandedDock = { side -> service.enterOneHandedModeFromEdge(side) },
                 onOneHandedSwitchSide = { service.switchOneHandedSide() },
                 onOneHandedExpand = { service.expandOneHandedToFullWidth() },
                 onFloatingKeyboardDrag = { dx, dy ->
