@@ -1,0 +1,111 @@
+name: One-hand edge long press build
+
+on:
+  push:
+    branches:
+      - ci/onehand-build
+
+permissions:
+  contents: write
+  checks: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install NDK
+        run: |
+          sdkmanager "ndk;29.0.14206865"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> $GITHUB_ENV
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> $GITHUB_ENV
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+
+      - name: Cache native deps
+        uses: actions/cache@v6
+        with:
+          path: |
+            app/src/main/jni/onnxruntime
+            app/src/main/jniLibs/**/libonnxruntime.so
+          key: native-${{ runner.os }}-${{ hashFiles('app/build-logic/tasks-native.gradle.kts') }}
+          restore-keys: |
+            native-${{ runner.os }}-
+
+      - name: Download native deps (ONNX Runtime)
+        run: ./gradlew downloadOnnx --no-daemon
+
+      - name: Cache CMake build
+        uses: actions/cache@v6
+        with:
+          path: |
+            app/.cxx
+            app/src/main/jni/boost
+            app/src/main/jni/boost-*.tar.xz
+          key: cmake-${{ runner.os }}-${{ hashFiles('app/src/main/jni/CMakeLists.txt') }}
+          restore-keys: |
+            cmake-${{ runner.os }}-
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run one-handed tests
+        run: |
+          ./gradlew :app:testDebugUnitTest --no-daemon \
+            --tests "com.kingzcheung.xime.ui.keyboard.OneHandedKeyboardTest" \
+            --tests "com.kingzcheung.xime.ui.keyboard.OneHandedEdgeLongPressTest" \
+            --tests "com.kingzcheung.xime.ui.keyboard.OneHandedReturnTest" \
+            --tests "com.kingzcheung.xime.ui.keyboard.OneHandedReturnGuardTest" \
+            --tests "com.kingzcheung.xime.ui.render.OneHandedSideRailRenderTest"
+
+      - name: Summarize one-handed test results
+        if: always()
+        run: |
+          grep -h -E '<testsuite |<failure|<error' app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null | head -80
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Collect APK and checksums
+        run: |
+          ls -lh app/build/outputs/apk/debug/*.apk
+          cd app/build/outputs/apk/debug
+          sha256sum CyIME-1.16.12-debug-arm64-v8a.apk CyIME-1.16.12-debug-universal.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish debug APKs to fork release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=onehand-1.16.12-build1
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --prerelease \
+              --title "CyIME 1.16.12 单手换边 + 帧率优化 (debug)" \
+              --notes "基于 Cyletix/CyIME main 5f4d4b4ef0 的 debug 构建：单手贴边时最外列字母长按换边；单手过渡动画只在绘制阶段读动画值。debug 签名与正式版不同。"
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            app/build/outputs/apk/debug/CyIME-1.16.12-debug-arm64-v8a.apk \
+            app/build/outputs/apk/debug/CyIME-1.16.12-debug-universal.apk \
+            app/build/outputs/apk/debug/SHA256SUMS.txt
