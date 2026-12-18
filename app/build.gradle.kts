@@ -26,6 +26,30 @@ apply(from = "build-logic/tasks-char-coverage.gradle.kts")
 apply(from = "build-logic/tasks-t9-grammar.gradle.kts")
 apply(from = "build-logic/tasks-rime-manifest.gradle.kts")
 
+// Robolectric 默认在测试运行时从 Maven Central 下载 SDK jar，偶发网络失败会把整套测试误报成失败。
+// 改由 Gradle 解析（复用其缓存），测试进程只读本地目录。每个 API 版本一个独立配置，
+// 否则同模块的不同版本会被 Gradle 的冲突解析统一升级成最高版本。
+val robolectricRuntime: List<Configuration> = listOf(
+    "10-robolectric-5803371-i7", // API 29
+    "11-robolectric-6757853-i7", // API 30
+    "13-robolectric-9030017-i7", // API 33
+    "14-robolectric-10818077-i7", // API 34
+    "15-robolectric-12650502-i7", // API 35，未写 sdk 的 @Config 默认取 targetSdk
+).map { version ->
+    val config = configurations.create("robolectricRuntime${version.substringBefore("-")}") {
+        isCanBeResolved = true
+        isCanBeConsumed = false
+        isTransitive = false
+    }
+    dependencies.add(config.name, "org.robolectric:android-all-instrumented:$version")
+    config
+}
+val robolectricRuntimeDir = layout.buildDirectory.dir("robolectric-runtime")
+val prepareRobolectricRuntime by tasks.registering(Sync::class) {
+    robolectricRuntime.forEach { from(it) }
+    into(robolectricRuntimeDir)
+}
+
 // 安装包里只带每个插件目录里写的当前版本（G9b）；旧版本还在 store/plugins/packages 里给商店下载，不进 APK。
 val preparePluginMarket by tasks.registering(Sync::class) {
     val store = rootProject.file("store/plugins")
@@ -114,6 +138,8 @@ android {
         unitTests.all {
             it.maxHeapSize = "2g"
             it.forkEvery = 80L
+            it.dependsOn(prepareRobolectricRuntime)
+            it.systemProperty("robolectric.dependency.dir", robolectricRuntimeDir.get().asFile.absolutePath)
         }
     }
 
